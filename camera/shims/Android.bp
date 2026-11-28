@@ -1,0 +1,21 @@
+//
+// Copyright (C) 2026 The LineageOS Project
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+
+cc_library_shared {
+    name: "libshims_camera.oplus",
+    srcs: ["HardwareBufferShim.cpp"],
+    shared_libs: [
+        "android.hardware.graphics.common-V7-ndk",
+        "android.hardware.graphics.mapper@4.0",
+        "libgralloctypes",
+        "libhidlbase",
+        "liblog",
+        "libnativewindow",
+        "libutils",
+    ],
+    compile_multilib: "64",
+    device_specific: true,
+}
