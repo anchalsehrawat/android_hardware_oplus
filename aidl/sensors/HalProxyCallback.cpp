@@ -16,6 +16,8 @@
 
 #include "HalProxyCallback.h"
 
+#include "AlsCorrection.h"
+
 #include <cinttypes>
 #include <fstream>
 
@@ -92,6 +94,11 @@ std::vector<V2_1::Event> HalProxyCallbackBase::processEvents(const std::vector<V
                 nodeFile << !event.u.scalar;
                 nodeFile.close();
             }
+        }
+
+        if (static_cast<int>(event.sensorType) ==
+            ::android::hardware::sensors::V2_1::implementation::SENSOR_TYPE_QTI_WISE_LIGHT) {
+            ::android::hardware::sensors::V2_1::implementation::AlsCorrection::process(event);
         }
 
         if ((sensor.flags & V1_0::SensorFlagBits::WAKE_UP) != 0) {

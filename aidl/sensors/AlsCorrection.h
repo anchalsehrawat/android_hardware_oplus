@@ -19,7 +19,7 @@ static constexpr int SENSOR_TYPE_QTI_WISE_LIGHT = 33171103;
 
 class AlsCorrection {
   public:
-    static void init();
+    static void init(const char* sensorName = nullptr);
     static void process(Event& event);
 };
 
