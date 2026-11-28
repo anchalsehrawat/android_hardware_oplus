@@ -23,6 +23,7 @@ class AreaCapture : public BnAreaCapture {
     static ::android::sp<::android::IBinder> getInternalDisplayToken();
 
     ::android::Rect m_screenshot_rect;
+    bool m_has_screenshot_rect = false;
 };
 
 }  // namespace oplus_als

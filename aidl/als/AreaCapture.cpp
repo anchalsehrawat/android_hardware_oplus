@@ -32,29 +32,45 @@ namespace lineage {
 namespace oplus_als {
 
 AreaCapture::AreaCapture() {
-    int left, top, right, bottom;
-    std::istringstream is(GetProperty("vendor.sensors.als_correction.grabrect", ""));
+    const auto grabrect = GetProperty("vendor.sensors.als_correction.grabrect", "");
+    std::istringstream is(grabrect);
+    int left = 0, top = 0, right = 0, bottom = 0;
 
-    is >> left >> top >> right >> bottom;
-    if (left == 0) {
-        LOG_ALWAYS_FATAL("No screenshot grab area config");
+    if (!(is >> left >> top >> right >> bottom) || left < 0 || top < 0 ||
+        right <= left || bottom <= top) {
+        ALOGE("Invalid or missing screenshot grab area config: '%s'; disabling display compensation",
+              grabrect.c_str());
         return;
     }
 
     ALOGI("Screenshot grab area: %d %d %d %d", left, top, right, bottom);
     m_screenshot_rect = Rect(left, top, right, bottom);
+    m_has_screenshot_rect = true;
 }
 
 // See frameworks/base/services/core/jni/com_android_server_display_DisplayControl.cpp and
 // frameworks/base/core/java/android/view/SurfaceControl.java
 sp<IBinder> AreaCapture::getInternalDisplayToken() {
     const auto displayIds = SurfaceComposerClient::getPhysicalDisplayIds();
+    if (displayIds.empty()) {
+        ALOGE("No physical display IDs available");
+        return nullptr;
+    }
     return SurfaceComposerClient::getPhysicalDisplayToken(displayIds[0]);
 }
 
 ndk::ScopedAStatus AreaCapture::getAreaBrightness(AreaRgbCaptureResult* _aidl_return) {
+    if (!m_has_screenshot_rect || _aidl_return == nullptr) {
+        return ndk::ScopedAStatus::fromServiceSpecificError(-1);
+    }
+
+    sp<IBinder> displayToken = getInternalDisplayToken();
+    if (displayToken == nullptr) {
+        return ndk::ScopedAStatus::fromServiceSpecificError(-1);
+    }
+
     DisplayCaptureArgs displayCaptureArgs;
-    displayCaptureArgs.displayToken = getInternalDisplayToken();
+    displayCaptureArgs.displayToken = displayToken;
     displayCaptureArgs.captureArgs.pixelFormat = ::android::PIXEL_FORMAT_RGBA_8888;
     displayCaptureArgs.captureArgs.sourceCrop = toARect(m_screenshot_rect);
     displayCaptureArgs.width = m_screenshot_rect.getWidth();
@@ -69,17 +85,27 @@ ndk::ScopedAStatus AreaCapture::getAreaBrightness(AreaRgbCaptureResult* _aidl_re
     }
 
     auto captureResults = captureListener->waitForResults();
-    if (!captureResults.fenceResult.ok()) {
-        ALOGE("Fence result error");
+    if (!captureResults.fenceResult.ok() || captureResults.buffer == nullptr) {
+        ALOGE("Fence result or buffer error");
         return ndk::ScopedAStatus::fromServiceSpecificError(-1);
     }
 
-    uint8_t* out;
-    captureResults.buffer->lock(GraphicBuffer::USAGE_SW_READ_OFTEN, reinterpret_cast<void**>(&out));
+    uint8_t* out = nullptr;
+    if (captureResults.buffer->lock(GraphicBuffer::USAGE_SW_READ_OFTEN,
+                                    reinterpret_cast<void**>(&out)) != ::android::OK ||
+        out == nullptr) {
+        ALOGE("Failed to lock capture buffer");
+        return ndk::ScopedAStatus::fromServiceSpecificError(-1);
+    }
 
     auto resultWidth = captureResults.buffer->getWidth();
     auto resultHeight = captureResults.buffer->getHeight();
     auto stride = captureResults.buffer->getStride();
+    if (resultWidth == 0 || resultHeight == 0) {
+        captureResults.buffer->unlock();
+        ALOGE("Empty capture buffer");
+        return ndk::ScopedAStatus::fromServiceSpecificError(-1);
+    }
 
     // we can sum this directly on linear light
     uint32_t rsum = 0, gsum = 0, bsum = 0;
